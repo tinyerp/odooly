@@ -351,6 +351,40 @@ class _TestDatabase(FakeOdooTestCase):
         self.assertEqual(self.odoo_server.databases, ['db2'])
         self.assertOutput('')
 
+    def test_new_database_hidden(self):
+        # The new databases are excluded by 'dbfilter'
+        self.odoo_server.hidden_databases = {'db2', 'db3'}
+        env = self.client.env
+        for (func, name) in [(self.client.clone_database, 'db2'),
+                             (self.client.create_database, 'db3')]:
+            with self.assertRaisesRegex(odooly.Error, f"Database '{name}' was created, but the login failed"):
+                func(MASTER_PWD, name)
+            self.assertIs(self.client.env, env)
+        self.assertEqual(self.odoo_server.databases, ['database', 'db2', 'db3'])
+        # Still connected to the initial database
+        self.assertEqual(env['res.users'].context_get()['uid'], 2)
+        self.assertOutput('')
+
+    def test_new_database_login_failed(self):
+        # Wrong password for the new database
+        with self.assertRaisesRegex(odooly.Error, "Database 'db2' was created, but the login failed"):
+            self.client.create_database(MASTER_PWD, 'db2', user_password='other')
+        self.assertEqual(self.client.env.db_name, 'database')
+        self.assertEqual(self.client.env['res.users'].context_get()['uid'], 2)
+        self.assertOutput("Session authenticated for 'admin'\n")
+
+    def test_new_database_server_error(self):
+        error = odooly.ServerError({'code': 500, 'data': {'name': 'HTTPError', 'debug': None, 'arguments': ('500 - Error',)}})
+        client = odooly.run.InteractiveClient(self.server, 'database', 'admin', 'admin')
+        mock.patch('odooly.client.Client._authenticate', side_effect=error).start()
+        mock.patch('odooly.run.InteractiveClient._globals', {'client': client}).start()
+        with self.assertRaisesRegex(odooly.Error, "Database 'db2' was created, but the login failed"):
+            client.clone_database(MASTER_PWD, 'db2')
+        with self.assertRaisesRegex(odooly.ServerError, '500 - Error'):
+            client.login('demo', 'demo')
+        self.assertEqual(client.env.db_name, 'database')
+        self.assertOutput('')
+
     def _test_rename_database(self, client, path):
         self.odoo_server.databases.append('db2')
         self.odoo_server.requests.clear()

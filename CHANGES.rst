@@ -10,6 +10,13 @@ Changelog
 
 * Add method :meth:`Client.rename_database`.
 
+* Tell that the database was created, when the login fails after
+  :meth:`Client.create_database` or :meth:`Client.clone_database`.
+  e.g. when the new database is hidden by ``dbfilter``.
+
+* Interactive mode: ``client.login(...)`` raises an error if the login
+  fails, instead of printing it.  On startup, the shell still opens.
+
 
 3.0.9 (2026-11-27)
 ~~~~~~~~~~~~~~~~~~

@@ -153,9 +153,9 @@ class _TestLocal(OdooTestCase):
 
     def test_select_database(self):
         client = odooly.Client(OPTIONS)
-        with self.assertRaisesRegex(odooly.Error, r"Database '' does not exist: \['db1', 'db2'\]"):
+        with self.assertRaisesRegex(odooly.Error, r"Database '' is not available: \['db1', 'db2'\]"):
             client.login('admin', 'admin')
-        with self.assertRaisesRegex(odooly.Error, "Database 'db3' does not exist"):
+        with self.assertRaisesRegex(odooly.Error, "Database 'db3' is not available"):
             client.login('admin', 'admin', database='db3')
 
         # Only one database: it is selected

@@ -307,7 +307,7 @@ class Client:
                     # Database selector page
                     database = self._select_database(dbs) or ''
                 if dbs and database not in dbs:
-                    raise Error(f"Database {database!r} does not exist: {dbs}")
+                    raise Error(f"Database {database!r} is not available: {dbs}")
         if database and env.db_name != database:
             if env.db_name and self._session_uid and not session_info:
                 self._set_session(None)  # Do not reuse the session on another database
@@ -338,7 +338,10 @@ class Client:
         self.database.create(master_pwd=passwd, name=database, lang=lang,
                              password=user_password, demo=demo, login=login,
                              country_code=country_code, phone='')
-        return self.login(login, user_password, database=database)
+        try:
+            return self.login(login, user_password, database=database)
+        except (Error, ServerError):
+            raise Error(f"Database {database!r} was created, but the login failed")
 
     def clone_database(self, passwd, database, neutralize_database=False):
         """Clone the current database.
@@ -361,7 +364,10 @@ class Client:
             'api_key': self.env._api_key,
             'database': database,
         }
-        return self.login(self.env.user.login, **auth_args)
+        try:
+            return self.login(self.env.user.login, **auth_args)
+        except (Error, ServerError):
+            raise Error(f"Database {database!r} was created, but the login failed")
 
     def rename_database(self, passwd, database, new_name):
         """Rename the database.

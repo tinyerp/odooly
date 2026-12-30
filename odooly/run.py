@@ -198,7 +198,7 @@ class InteractiveClient(Client):
                 session_id=session_id,
             )
         try:
-            register = super().login(
+            super().login(
                 user,
                 password=password,
                 database=database,
@@ -206,10 +206,11 @@ class InteractiveClient(Client):
                 session_id=session_id,
             )
         except (Error, EOFError, KeyboardInterrupt) as exc:
-            print(exc)
-            register = 'client' not in self._globals
+            if 'client' in self._globals:
+                raise Error(exc)
+            print(exc)  # On startup: open the shell anyway
         # Register the globals()
-        register and self.connect()
+        self.connect()
 
     def connect(self, env_name=None, *, server=None, database=None, user=None):
         """Connect to another environment and replace the globals()."""

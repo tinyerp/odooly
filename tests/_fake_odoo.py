@@ -69,6 +69,7 @@ class FakeOdoo:
         self.version_info = tuple(int(n) for n in version.split('.')[:2])
         self.databases = [*databases]
         self.list_db = list_db
+        self.hidden_databases = set()  # Excluded by 'dbfilter'
         self.users = {u.login: u for u in users or [
             FakeUser(2, 'admin', 'admin', is_system=True),
             FakeUser(6, 'demo', 'demo'),
@@ -260,7 +261,7 @@ class FakeOdoo:
         if method == 'list':
             if not self.list_db:
                 raise OdooException(ACCESS_DENIED)
-            return [*self.databases]
+            return [db for db in self.databases if db not in self.hidden_databases]
         if params[0] != MASTER_PWD:
             raise OdooException(ACCESS_DENIED)
         # Signatures, with the master password: 'phone' since 12.0,
