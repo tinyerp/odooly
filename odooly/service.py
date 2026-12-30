@@ -7,12 +7,13 @@ from .helpers import format_params, memoize
 from .http import HTTPSession
 from .models import Id1, Ids, Model
 
-__all__ = ["WebAPI", "Service", "Json2", "LocalDatabase"]
+__all__ = ["WebAPI", "Service", "Json2", "DatabaseService"]
 
 # Web methods (not exhaustive)
 _web_methods = {
-    'web/database': ['backup', 'change_password', 'create',
-                     'drop', 'duplicate', 'list', 'restore'],
+    # "web/database rename" since Odoo 20
+    'web/database': ['backup', 'change_password', 'create', 'drop',
+                     'duplicate', 'list', 'rename', 'restore'],
     'web/dataset': ['call_button', 'call_kw'],
     'web/session': ['authenticate', 'check', 'destroy', 'get_lang_list', 'get_session_info'],
     'web/webclient': ['version_info'],
@@ -22,7 +23,7 @@ _web_methods = {
 # RPC methods
 _rpc_methods = {
     'common': ['login', 'authenticate', 'version'],
-    'db': ['create_database', 'drop', 'duplicate_database', 'list'],
+    'db': ['create_database', 'drop', 'duplicate_database', 'list', 'rename'],
     'object': ['execute', 'execute_kw'],
 }
 # Base model
@@ -71,6 +72,8 @@ def _router_dispatch_rpc():
             db.duplicate(name, new_name, neutralize_database=bool(neutralize and neutralize[0]))
         elif method == 'drop':
             db.drop(name)
+        elif method == 'rename':
+            db.rename(name, *args)
         else:
             raise KeyError(f"Method not found: {method}")
         return True
@@ -197,17 +200,17 @@ class Service:
         return memoize(self, name, wrapper)
 
 
-class LocalDatabase:
-    """The ``web/database`` methods used by :class:`Client`, for a local server.
+class DatabaseService:
+    """The ``web/database`` methods used by :class:`Client`, with the ``db`` RPC service.
 
-    They are dispatched to the ``db`` RPC service.
+    Used in local mode, and with JSON-RPC to rename a database before Odoo 20.
     """
 
     def __init__(self, client):
         self._db = Service(client, 'db')
 
     def __repr__(self):
-        return f"<LocalDatabase {self._db!r}>"
+        return f"{self._db!r}"
 
     def list(self):
         return self._db.list()
@@ -225,6 +228,9 @@ class LocalDatabase:
 
     def drop(self, master_pwd, name):
         return self._db.drop(master_pwd, name)
+
+    def rename(self, master_pwd, name, new_name):
+        return self._db.rename(master_pwd, name, new_name)
 
 
 class Json2:

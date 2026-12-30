@@ -12,7 +12,7 @@ import odooly
 import odooly.run
 
 from ._common import FakeOdooTestCase
-from ._fake_odoo import PDF, FakeOdoo, FakeUser
+from ._fake_odoo import MASTER_PWD, PDF, FakeOdoo, FakeUser
 
 API_KEY = 'apikey0123'
 TOTP = '123456'
@@ -336,4 +336,102 @@ class TestReport21(_TestReport):
     server_version = '21.0'
 
 
-del _TestWebApi, _TestModels, _TestReport
+class _TestDatabase(FakeOdooTestCase):
+    """Database management, with the routes /web/database/*."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = odooly.Client(self.server, 'database', 'admin', 'admin')
+        self.odoo_server.requests.clear()
+
+    def test_clone_and_drop_database(self):
+        self.client.clone_database(MASTER_PWD, 'db2')
+        self.assertEqual(self.client.env.db_name, 'db2')
+        self.client.drop_database(MASTER_PWD, 'database')
+        self.assertEqual(self.odoo_server.databases, ['db2'])
+        self.assertOutput('')
+
+    def test_new_database_hidden(self):
+        # The new databases are excluded by 'dbfilter'
+        self.odoo_server.hidden_databases = {'db2', 'db3'}
+        env = self.client.env
+        for (func, name) in [(self.client.clone_database, 'db2'),
+                             (self.client.create_database, 'db3')]:
+            with self.assertRaisesRegex(odooly.Error, f"Database '{name}' was created, but the login failed"):
+                func(MASTER_PWD, name)
+            self.assertIs(self.client.env, env)
+        self.assertEqual(self.odoo_server.databases, ['database', 'db2', 'db3'])
+        # Still connected to the initial database
+        self.assertEqual(env['res.users'].context_get()['uid'], 2)
+        self.assertOutput('')
+
+    def test_new_database_login_failed(self):
+        # Wrong password for the new database
+        with self.assertRaisesRegex(odooly.Error, "Database 'db2' was created, but the login failed"):
+            self.client.create_database(MASTER_PWD, 'db2', user_password='other')
+        self.assertEqual(self.client.env.db_name, 'database')
+        self.assertEqual(self.client.env['res.users'].context_get()['uid'], 2)
+        self.assertOutput("Session authenticated for 'admin'\n")
+
+    def test_new_database_server_error(self):
+        error = odooly.ServerError({'code': 500, 'data': {'name': 'HTTPError', 'debug': None, 'arguments': ('500 - Error',)}})
+        client = odooly.run.InteractiveClient(self.server, 'database', 'admin', 'admin')
+        mock.patch('odooly.client.Client._authenticate', side_effect=error).start()
+        mock.patch('odooly.run.InteractiveClient._globals', {'client': client}).start()
+        with self.assertRaisesRegex(odooly.Error, "Database 'db2' was created, but the login failed"):
+            client.clone_database(MASTER_PWD, 'db2')
+        with self.assertRaisesRegex(odooly.ServerError, '500 - Error'):
+            client.login('demo', 'demo')
+        self.assertEqual(client.env.db_name, 'database')
+        self.assertOutput('')
+
+    def _test_rename_database(self, client, path):
+        self.odoo_server.databases.append('db2')
+        self.odoo_server.requests.clear()
+        client.rename_database(MASTER_PWD, 'db2', 'db3')
+        self.assertEqual(self.odoo_server.paths(), [path])
+        self.assertEqual(self.odoo_server.databases, ['database', 'db3'])
+
+        with self.assertRaisesRegex(odooly.ServerError, 'Access Denied'):
+            client.rename_database('wrong', 'db3', 'db4')
+        with self.assertRaisesRegex(odooly.Error, 'Cannot rename active database'):
+            client.rename_database(MASTER_PWD, 'database', 'db4')
+        self.assertEqual(self.odoo_server.databases, ['database', 'db3'])
+        self.assertOutput('')
+
+    def test_rename_database(self):
+        if float(self.server_version) >= 20.0:
+            self._test_rename_database(self.client, '/web/database/rename')
+            return
+        with self.assertRaisesRegex(odooly.Error, "'rename_database' is not supported"):
+            self.client.rename_database(MASTER_PWD, 'db2', 'db3')
+        self.assertEqual(self.odoo_server.requests, [])
+        self.assertOutput('')
+
+    def test_rename_database_jsonrpc(self):
+        client = odooly.Client(f'{self.server}jsonrpc', 'database', 'admin', 'admin')
+        # Before Odoo 20: the "db" service
+        path = '/web/database/rename' if float(self.server_version) >= 20.0 else '/jsonrpc'
+        self._test_rename_database(client, path)
+
+    def test_wrong_master_password(self):
+        for func in (self.client.create_database, self.client.clone_database,
+                     self.client.drop_database):
+            with self.assertRaisesRegex(odooly.ServerError, '[Dd]atabase.* Access Denied'):
+                func('wrong', 'db2')
+        self.assertEqual(self.client.env.db_name, 'database')
+        self.assertEqual(self.odoo_server.databases, ['database'])
+        self.assertOutput('')
+
+
+class TestDatabase19(_TestDatabase):
+    """Odoo 9 to 19: the errors have HTTP status 200."""
+    server_version = '19.0'
+
+
+class TestDatabase21(_TestDatabase):
+    """Odoo 20 and 21: the errors have HTTP status 403 or 422."""
+    server_version = '21.0'
+
+
+del _TestWebApi, _TestModels, _TestReport, _TestDatabase

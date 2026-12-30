@@ -37,6 +37,8 @@ Odoo add-ons.  Please refer to :class:`~odooly.environment.Env` documentation be
 
 .. automethod:: Client.clone_database
 
+.. automethod:: Client.rename_database
+
 .. automethod:: Client.drop_database
 
 .. automethod:: Client.login

@@ -7,7 +7,7 @@ import odooly.run
 from odooly.colorize import decolor
 
 from ._common import FakeOdooTestCase, OdooTestCase, JsonRpcTestCase
-from ._fake_odoo import FakeOdoo, FakeUser
+from ._fake_odoo import MASTER_PWD, FakeOdoo, FakeUser
 
 
 class _TestInteract(OdooTestCase):
@@ -123,7 +123,7 @@ class TestInteractJsonRpc(JsonRpcTestCase, _TestInteract):
         self.assertEqual(read_config.call_count, 1)
         outlines = self.stdout.popvalue().splitlines()
         self.assertLinesEqual(outlines[-5:], [
-            "Database 'missingdb' does not exist: ['database']",
+            "Database 'missingdb' is not available: ['database']",
             f"<Client '{self.server}?db='>",
             "<Env '@()'>",
             "Error: Not connected",
@@ -270,6 +270,30 @@ class TestInteractWeb19(_TestInteract, FakeOdooTestCase):
         del server.models['res.company']
         return server
 
+    def test_clone_database(self):
+        env_tuple = (self.server, 'database', 'usr', 'passwd', None)
+        mock.patch('sys.argv', new=['odooly', '--env', 'demo']).start()
+        mock.patch('odooly.run.InteractiveClient.get_config', return_value=env_tuple).start()
+        self.odoo_server.hidden_databases = {'db3'}  # Excluded by 'dbfilter'
+
+        # Launch interactive
+        self.infunc.side_effect = [
+            f"client.clone_database({MASTER_PWD!r}, 'db2')\n",
+            "env\n",
+            f"client.clone_database({MASTER_PWD!r}, 'db3')\n",
+            "env\n",
+            EOFError('Finished')]
+        odooly.run.main()
+
+        outlines = self.stdout.popvalue().splitlines()
+        self.assertLinesEqual(outlines[-5:], [
+            "Logged in as 'usr' with Web API",  # On startup
+            "Logged in as 'usr' with Web API",
+            "<Env 'usr@db2'>",
+            "Database 'db3' was created, but the login failed",
+            "<Env 'usr@db2'>",
+        ])
+
     def test_no_database(self):
         env_tuple = (self.server, 'missingdb', 'usr', None, None)
         mock.patch('sys.argv', new=['odooly', '--env', 'demo']).start()
@@ -299,7 +323,7 @@ class TestInteractWeb19(_TestInteract, FakeOdooTestCase):
         ])
         outlines = self.stdout.popvalue().splitlines()
         self.assertLinesEqual(outlines[-5:], [
-            "Database 'missingdb' does not exist: ['database']",
+            "Database 'missingdb' is not available: ['database']",
             f"<Client '{self.server}web?db='>",
             "<Env '@()'>",
             "Error: Invalid username or password",  # JSON-RPC: "Error: Not connected"

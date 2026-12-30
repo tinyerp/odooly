@@ -69,6 +69,7 @@ class FakeOdoo:
         self.version_info = tuple(int(n) for n in version.split('.')[:2])
         self.databases = [*databases]
         self.list_db = list_db
+        self.hidden_databases = set()  # Excluded by 'dbfilter'
         self.users = {u.login: u for u in users or [
             FakeUser(2, 'admin', 'admin', is_system=True),
             FakeUser(6, 'demo', 'demo'),
@@ -260,7 +261,7 @@ class FakeOdoo:
         if method == 'list':
             if not self.list_db:
                 raise OdooException(ACCESS_DENIED)
-            return [*self.databases]
+            return [db for db in self.databases if db not in self.hidden_databases]
         if params[0] != MASTER_PWD:
             raise OdooException(ACCESS_DENIED)
         # Signatures, with the master password: 'phone' since 12.0,
@@ -269,6 +270,7 @@ class FakeOdoo:
             'create_database': 7 if self.version_info < (12,) else 8,
             'duplicate_database': 3 if self.version_info < (16,) else 4,
             'drop': 2,
+            'rename': 3,
         }
         assert len(params) <= max_args[method], f"Too many arguments: {method}{params}"
         if method == 'create_database':
@@ -277,7 +279,31 @@ class FakeOdoo:
             self.databases.append(params[2])
         elif method == 'drop':
             self.databases.remove(params[1])
+        elif method == 'rename':
+            self.databases[self.databases.index(params[1])] = params[2]
         return True
+
+    def database_manager(self, action, data):
+        """HTTP routes /web/database/*, which answer with the database manager page."""
+        routes = {
+            'create': ('create_database', ['name']),
+            'drop': ('drop', ['name']),
+            'duplicate': ('duplicate_database', ['name', 'new_name']),
+        }
+        if self.version_info >= (20,):
+            routes['rename'] = ('rename', ['name', 'new_name'])
+        if action not in routes:
+            raise http_error(404, 'Not Found')
+        (method, keys) = routes[action]
+        alert = ''
+        try:
+            self.rpc_db(method, [data['master_pwd'], *(data[key] for key in keys)])
+        except OdooException as exc:
+            if self.version_info >= (20,):
+                raise http_error(403, f'Could not {action} database. {exc}')
+            # Before Odoo 20, the status is 200
+            alert = f'<div class="alert alert-danger">Database {action} error: {exc}</div>'
+        return f'<html><title>Odoo</title>{alert}<label>Include filestore</label></html>'
 
     # --- HTTP ----------------------------------------------------------------
 
@@ -342,6 +368,8 @@ class FakeOdoo:
             if self.version_info < (19,) or not session:
                 raise http_error(404, 'Not Found')
             return self.model_doc(path[5:-5])
+        if path.startswith('/web/database/'):
+            return self.database_manager(path[14:], data)
         if path == '/web/login' and data:
             db = data.get('db') or self.monodb(session)
             try:

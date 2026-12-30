@@ -45,6 +45,12 @@ def extract_domain(url):
     return host
 
 
+def extract_alert(page):
+    """Return the error message of the database manager page, or None."""
+    found = re.search(r'<div class="alert alert-danger\b[^>]*>(.*?)</div>', page, re.DOTALL)
+    return found and ' '.join(html.unescape(found.group(1)).split())
+
+
 def unescape(text):
     # When /report/download hits an AccessError, it can return JSON encoded with HTML entities
     return html.unescape(text) if text[:3] == '{&#' else text
@@ -144,8 +150,10 @@ class HTTPSession:
                 if isinstance(result, str):
                     if os.getenv('ODOOLY_DEBUG'):
                         print(result)
-                    lines = re.findall(r'>([^\n]+)<', result) or (status_code, result)
+                    if not (message := extract_alert(result)):
+                        lines = re.findall(r'>([^\n]+)<', result) or (status_code, result)
+                        message = f'{lines[0]} - {lines[-1]}'
                     result = {'name': exc.__class__.__name__, 'debug': None,
-                              'arguments': (f'{lines[0]} - {lines[-1]}',)}
+                              'arguments': (message,)}
                 raise ServerError({'code': status_code, 'data': result})
             raise

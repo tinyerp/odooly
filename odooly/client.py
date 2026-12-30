@@ -10,8 +10,8 @@ from .colorize import color_bold
 from .environment import Env, ADMIN_USER
 from .exceptions import Error, ServerError
 from .helpers import format_params, partial
-from .http import HTTPSession
-from .service import Json2, LocalDatabase, Service, WebAPI, start_odoo_services
+from .http import HTTPSession, extract_alert
+from .service import DatabaseService, Json2, Service, WebAPI, start_odoo_services
 
 __all__ = ["Client"]
 
@@ -93,7 +93,7 @@ class Client:
             self.common = Service(self, 'common')
             self._object = Service(self, 'object')
             if self.web is None:  # Local server
-                self.database = LocalDatabase(self)
+                self.database = DatabaseService(self)
             self.server_version = self.common.version()['server_version']
         # Parse server version
         major_minor = re.search(r'\d+\.?\d*', self.server_version).group()
@@ -141,10 +141,14 @@ class Client:
                     urljoin(self._server, f"{name}/{path}"), data=params, method='GET')
         elif name == 'web/database':
             def dispatch_web(method, params):
-                if method != 'list':
-                    return self._http.request(
-                        urljoin(self._server, f"{name}/{method}"), data=params)
-                return self._post_jsonrpc(f"{name}/{method}", params=params)
+                if method == 'list':
+                    return self._post_jsonrpc(f"{name}/{method}", params=params)
+                res = self._http.request(urljoin(self._server, f"{name}/{method}"), data=params)
+                # Odoo < 20: the error is in the HTML page, with status 200
+                if isinstance(res, str) and (message := extract_alert(res)):
+                    raise ServerError({'code': 200, 'data': {
+                        'name': 'DatabaseError', 'debug': None, 'arguments': (message,)}})
+                return res
         else:
             def dispatch_web(method, params):
                 if method == 'call_kw' and name == 'web/dataset':
@@ -303,7 +307,7 @@ class Client:
                     # Database selector page
                     database = self._select_database(dbs) or ''
                 if dbs and database not in dbs:
-                    raise Error(f"Database {database!r} does not exist: {dbs}")
+                    raise Error(f"Database {database!r} is not available: {dbs}")
         if database and env.db_name != database:
             if env.db_name and self._session_uid and not session_info:
                 self._set_session(None)  # Do not reuse the session on another database
@@ -334,7 +338,10 @@ class Client:
         self.database.create(master_pwd=passwd, name=database, lang=lang,
                              password=user_password, demo=demo, login=login,
                              country_code=country_code, phone='')
-        return self.login(login, user_password, database=database)
+        try:
+            return self.login(login, user_password, database=database)
+        except (Error, ServerError):
+            raise Error(f"Database {database!r} was created, but the login failed")
 
     def clone_database(self, passwd, database, neutralize_database=False):
         """Clone the current database.
@@ -357,7 +364,26 @@ class Client:
             'api_key': self.env._api_key,
             'database': database,
         }
-        return self.login(self.env.user.login, **auth_args)
+        try:
+            return self.login(self.env.user.login, **auth_args)
+        except (Error, ServerError):
+            raise Error(f"Database {database!r} was created, but the login failed")
+
+    def rename_database(self, passwd, database, new_name):
+        """Rename the database.
+
+        The superadmin `passwd`, the `database` and its `new_name` are mandatory.
+        The active database cannot be renamed.
+        """
+        if self.version_info < 20.0:
+            if self._proxy is None:
+                raise Error("Method 'rename_database' is not supported")
+            database_manager = DatabaseService(self)  # RPC service "db"
+        else:
+            database_manager = self.database
+        if not database or database == self.env.db_name:
+            raise Error("Failed - Cannot rename active database")
+        database_manager.rename(master_pwd=passwd, name=database, new_name=new_name)
 
     def drop_database(self, passwd, database):
         """Drop the database.
