@@ -11,7 +11,7 @@ from .environment import Env, ADMIN_USER
 from .exceptions import Error, ServerError
 from .helpers import format_params, partial
 from .http import HTTPSession, extract_alert
-from .service import Json2, LocalDatabase, Service, WebAPI, start_odoo_services
+from .service import DatabaseService, Json2, Service, WebAPI, start_odoo_services
 
 __all__ = ["Client"]
 
@@ -93,7 +93,7 @@ class Client:
             self.common = Service(self, 'common')
             self._object = Service(self, 'object')
             if self.web is None:  # Local server
-                self.database = LocalDatabase(self)
+                self.database = DatabaseService(self)
             self.server_version = self.common.version()['server_version']
         # Parse server version
         major_minor = re.search(r'\d+\.?\d*', self.server_version).group()
@@ -362,6 +362,22 @@ class Client:
             'database': database,
         }
         return self.login(self.env.user.login, **auth_args)
+
+    def rename_database(self, passwd, database, new_name):
+        """Rename the database.
+
+        The superadmin `passwd`, the `database` and its `new_name` are mandatory.
+        The active database cannot be renamed.
+        """
+        if self.version_info < 20.0:
+            if self._proxy is None:
+                raise Error("Method 'rename_database' is not supported")
+            database_manager = DatabaseService(self)  # RPC service "db"
+        else:
+            database_manager = self.database
+        if not database or database == self.env.db_name:
+            raise Error("Failed - Cannot rename active database")
+        database_manager.rename(master_pwd=passwd, name=database, new_name=new_name)
 
     def drop_database(self, passwd, database):
         """Drop the database.

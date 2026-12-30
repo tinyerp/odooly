@@ -269,6 +269,7 @@ class FakeOdoo:
             'create_database': 7 if self.version_info < (12,) else 8,
             'duplicate_database': 3 if self.version_info < (16,) else 4,
             'drop': 2,
+            'rename': 3,
         }
         assert len(params) <= max_args[method], f"Too many arguments: {method}{params}"
         if method == 'create_database':
@@ -277,6 +278,8 @@ class FakeOdoo:
             self.databases.append(params[2])
         elif method == 'drop':
             self.databases.remove(params[1])
+        elif method == 'rename':
+            self.databases[self.databases.index(params[1])] = params[2]
         return True
 
     def database_manager(self, action, data):
@@ -286,6 +289,8 @@ class FakeOdoo:
             'drop': ('drop', ['name']),
             'duplicate': ('duplicate_database', ['name', 'new_name']),
         }
+        if self.version_info >= (20,):
+            routes['rename'] = ('rename', ['name', 'new_name'])
         if action not in routes:
             raise http_error(404, 'Not Found')
         (method, keys) = routes[action]

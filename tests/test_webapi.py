@@ -351,6 +351,35 @@ class _TestDatabase(FakeOdooTestCase):
         self.assertEqual(self.odoo_server.databases, ['db2'])
         self.assertOutput('')
 
+    def _test_rename_database(self, client, path):
+        self.odoo_server.databases.append('db2')
+        self.odoo_server.requests.clear()
+        client.rename_database(MASTER_PWD, 'db2', 'db3')
+        self.assertEqual(self.odoo_server.paths(), [path])
+        self.assertEqual(self.odoo_server.databases, ['database', 'db3'])
+
+        with self.assertRaisesRegex(odooly.ServerError, 'Access Denied'):
+            client.rename_database('wrong', 'db3', 'db4')
+        with self.assertRaisesRegex(odooly.Error, 'Cannot rename active database'):
+            client.rename_database(MASTER_PWD, 'database', 'db4')
+        self.assertEqual(self.odoo_server.databases, ['database', 'db3'])
+        self.assertOutput('')
+
+    def test_rename_database(self):
+        if float(self.server_version) >= 20.0:
+            self._test_rename_database(self.client, '/web/database/rename')
+            return
+        with self.assertRaisesRegex(odooly.Error, "'rename_database' is not supported"):
+            self.client.rename_database(MASTER_PWD, 'db2', 'db3')
+        self.assertEqual(self.odoo_server.requests, [])
+        self.assertOutput('')
+
+    def test_rename_database_jsonrpc(self):
+        client = odooly.Client(f'{self.server}jsonrpc', 'database', 'admin', 'admin')
+        # Before Odoo 20: the "db" service
+        path = '/web/database/rename' if float(self.server_version) >= 20.0 else '/jsonrpc'
+        self._test_rename_database(client, path)
+
     def test_wrong_master_password(self):
         for func in (self.client.create_database, self.client.clone_database,
                      self.client.drop_database):

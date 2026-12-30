@@ -5,7 +5,7 @@ from unittest import mock
 
 import odooly
 import odooly.run
-from odooly.service import LocalDatabase
+from odooly.service import DatabaseService
 
 from ._common import OdooTestCase
 from ._fake_odoo import MASTER_PWD, FakeOdoo, OdooException
@@ -71,12 +71,16 @@ class _TestLocal(OdooTestCase):
         def drop(db_name):
             self.databases.remove(db_name)
 
+        def rename(old_name, new_name):
+            self.databases[self.databases.index(old_name)] = new_name
+
         module.verify_db_management_enabled = mock.Mock()
         module.verify_admin_password = mock.Mock(side_effect=verify_admin_password)
         module.list_dbs = mock.Mock(side_effect=lambda: [*self.databases])
         module.create = mock.Mock(side_effect=create)
         module.duplicate = mock.Mock(side_effect=duplicate)
         module.drop = mock.Mock(side_effect=drop)
+        module.rename = mock.Mock(side_effect=rename)
 
     def _dispatch_rpc(self, service, method, params):
         if service == 'db' and self.version_info >= (20,):
@@ -128,7 +132,7 @@ class _TestLocal(OdooTestCase):
         client = odooly.Client(OPTIONS, 'db1', 'admin', 'admin')
         self.assertEqual(client.version_info, float(self.version_info[0]))
         self.assertIsNone(client.web)
-        self.assertIsInstance(client.database, LocalDatabase)
+        self.assertIsInstance(client.database, DatabaseService)
         self.assertEqual(client.env.uid, 2)
         self.assertEqual(client.env._execute_kw._protocol_name, 'Odoo')
         self.assertEqual(client.env['res.users'].search_count([]), 2)
@@ -202,6 +206,23 @@ class _TestLocal(OdooTestCase):
         # Odoo exceptions are not converted
         with self.assertRaisesRegex(Exception, 'Access Denied'):
             client.drop_database('wrong', 'db4')
+        self.assertOutput('')
+
+    def test_rename_database(self):
+        client = odooly.Client(OPTIONS, 'db1', 'admin', 'admin')
+        client.rename_database(MASTER_PWD, 'db2', 'db3')
+        self.assertEqual(self.databases, ['db1', 'db3'])
+        if self.version_info < (20,):
+            self.rpc.assert_any_call('db', 'rename', (MASTER_PWD, 'db2', 'db3'))
+        else:
+            self.odoo.modules.db.rename.assert_called_once_with('db2', 'db3')
+            self.odoo.modules.db.verify_admin_password.assert_called_once_with(MASTER_PWD)
+
+        with self.assertRaisesRegex(Exception, 'Access Denied'):
+            client.rename_database('wrong', 'db3', 'db4')
+        with self.assertRaisesRegex(odooly.Error, 'Cannot rename active database'):
+            client.rename_database(MASTER_PWD, 'db1', 'db4')
+        self.assertEqual(self.databases, ['db1', 'db3'])
         self.assertOutput('')
 
     def test_clone_neutralize_database(self):
