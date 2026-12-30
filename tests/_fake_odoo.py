@@ -279,6 +279,26 @@ class FakeOdoo:
             self.databases.remove(params[1])
         return True
 
+    def database_manager(self, action, data):
+        """HTTP routes /web/database/*, which answer with the database manager page."""
+        routes = {
+            'create': ('create_database', ['name']),
+            'drop': ('drop', ['name']),
+            'duplicate': ('duplicate_database', ['name', 'new_name']),
+        }
+        if action not in routes:
+            raise http_error(404, 'Not Found')
+        (method, keys) = routes[action]
+        alert = ''
+        try:
+            self.rpc_db(method, [data['master_pwd'], *(data[key] for key in keys)])
+        except OdooException as exc:
+            if self.version_info >= (20,):
+                raise http_error(403, f'Could not {action} database. {exc}')
+            # Before Odoo 20, the status is 200
+            alert = f'<div class="alert alert-danger">Database {action} error: {exc}</div>'
+        return f'<html><title>Odoo</title>{alert}<label>Include filestore</label></html>'
+
     # --- HTTP ----------------------------------------------------------------
 
     def request(self, http, url, *, method='POST', data=None, json=None, headers=None):
@@ -342,6 +362,8 @@ class FakeOdoo:
             if self.version_info < (19,) or not session:
                 raise http_error(404, 'Not Found')
             return self.model_doc(path[5:-5])
+        if path.startswith('/web/database/'):
+            return self.database_manager(path[14:], data)
         if path == '/web/login' and data:
             db = data.get('db') or self.monodb(session)
             try:

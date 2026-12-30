@@ -12,7 +12,7 @@ import odooly
 import odooly.run
 
 from ._common import FakeOdooTestCase
-from ._fake_odoo import PDF, FakeOdoo, FakeUser
+from ._fake_odoo import MASTER_PWD, PDF, FakeOdoo, FakeUser
 
 API_KEY = 'apikey0123'
 TOTP = '123456'
@@ -336,4 +336,39 @@ class TestReport21(_TestReport):
     server_version = '21.0'
 
 
-del _TestWebApi, _TestModels, _TestReport
+class _TestDatabase(FakeOdooTestCase):
+    """Database management, with the routes /web/database/*."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = odooly.Client(self.server, 'database', 'admin', 'admin')
+        self.odoo_server.requests.clear()
+
+    def test_clone_and_drop_database(self):
+        self.client.clone_database(MASTER_PWD, 'db2')
+        self.assertEqual(self.client.env.db_name, 'db2')
+        self.client.drop_database(MASTER_PWD, 'database')
+        self.assertEqual(self.odoo_server.databases, ['db2'])
+        self.assertOutput('')
+
+    def test_wrong_master_password(self):
+        for func in (self.client.create_database, self.client.clone_database,
+                     self.client.drop_database):
+            with self.assertRaisesRegex(odooly.ServerError, '[Dd]atabase.* Access Denied'):
+                func('wrong', 'db2')
+        self.assertEqual(self.client.env.db_name, 'database')
+        self.assertEqual(self.odoo_server.databases, ['database'])
+        self.assertOutput('')
+
+
+class TestDatabase19(_TestDatabase):
+    """Odoo 9 to 19: the errors have HTTP status 200."""
+    server_version = '19.0'
+
+
+class TestDatabase21(_TestDatabase):
+    """Odoo 20 and 21: the errors have HTTP status 403 or 422."""
+    server_version = '21.0'
+
+
+del _TestWebApi, _TestModels, _TestReport, _TestDatabase

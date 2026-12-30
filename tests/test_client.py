@@ -945,3 +945,18 @@ class TestHTTPSessionError(TestCase):
                 self.assertRaises(odooly.ServerError):
             http.request('http://odoo.example.com/report/pdf/missing')
         self.assertEqual(stdout.popvalue(), page + '\n')
+
+    def test_database_manager_page(self):
+        # Odoo 20: the message is in the page of the database manager
+        page = ('<html>\n<title>Odoo</title>\n<div class="alert alert-warning">Not protected</div>\n'
+                '<div class="alert alert-danger">Could not drop database.\n  Name &#39;x&#39;</div>\n'
+                '<label>Include filestore</label>\n</html>')
+        http = odooly.http.HTTPSession()
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(http, '_request', side_effect=OSError).start()
+        mock.patch.object(http, '_parse_error', return_value=(403, page)).start()
+
+        with self.assertRaises(odooly.ServerError) as cm:
+            http.request('http://odoo.example.com/web/database/drop', data={})
+        self.assertEqual(cm.exception.args[0]['data']['arguments'],
+                         ("Could not drop database. Name 'x'",))

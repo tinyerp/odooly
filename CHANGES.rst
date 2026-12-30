@@ -2,6 +2,13 @@ Changelog
 ---------
 
 
+3.0.10 (unreleased)
+~~~~~~~~~~~~~~~~~~~
+
+* Show the error message of the ``/web/database/*`` endpoints, e.g. for
+  a wrong master password.
+
+
 3.0.9 (2026-11-27)
 ~~~~~~~~~~~~~~~~~~
 

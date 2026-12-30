@@ -10,7 +10,7 @@ from .colorize import color_bold
 from .environment import Env, ADMIN_USER
 from .exceptions import Error, ServerError
 from .helpers import format_params, partial
-from .http import HTTPSession
+from .http import HTTPSession, extract_alert
 from .service import Json2, LocalDatabase, Service, WebAPI, start_odoo_services
 
 __all__ = ["Client"]
@@ -141,10 +141,14 @@ class Client:
                     urljoin(self._server, f"{name}/{path}"), data=params, method='GET')
         elif name == 'web/database':
             def dispatch_web(method, params):
-                if method != 'list':
-                    return self._http.request(
-                        urljoin(self._server, f"{name}/{method}"), data=params)
-                return self._post_jsonrpc(f"{name}/{method}", params=params)
+                if method == 'list':
+                    return self._post_jsonrpc(f"{name}/{method}", params=params)
+                res = self._http.request(urljoin(self._server, f"{name}/{method}"), data=params)
+                # Odoo < 20: the error is in the HTML page, with status 200
+                if isinstance(res, str) and (message := extract_alert(res)):
+                    raise ServerError({'code': 200, 'data': {
+                        'name': 'DatabaseError', 'debug': None, 'arguments': (message,)}})
+                return res
         else:
             def dispatch_web(method, params):
                 if method == 'call_kw' and name == 'web/dataset':
